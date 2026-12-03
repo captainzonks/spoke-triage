@@ -24,13 +24,6 @@ ADR-029.
 
 ## [0.5.0] - 2026-12-03
 
-### Fixed
-
-- Clear the cargo-deny and Trivy CI failures (#44)
-- Match log levels in any casing and compute the report verdict (#43)
-
-## [Unreleased]
-
 ### Changed
 
 - The health verdict is computed from finding severities (`critical` for any
