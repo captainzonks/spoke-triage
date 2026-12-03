@@ -4,11 +4,12 @@
 // Description: The forced-tool-use input_schema from docs/spec.md §5. Note
 //              `status` (new/recurring/escalating/resolved) is deliberately
 //              absent — it's computed by triage-collector's history, never
-//              asked of the model (spec §5).
+//              asked of the model (spec §5). The run's event total and health
+//              verdict are absent too: the analyst computes them (ADR-032).
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-10-10
-// Version: 0.1.0
+// Modified: 2026-12-03
+// Version: 0.2.0
 // ==============================================================================
 
 use serde_json::{json, Value};
@@ -18,24 +19,16 @@ pub const TRIAGE_REPORT_TOOL_NAME: &str = "triage_report";
 pub fn triage_report_tool() -> Value {
     json!({
         "name": TRIAGE_REPORT_TOOL_NAME,
-        "description": "Record the triage report for this run's aggregated log templates. Call this exactly once with the complete report: a short overall summary, the total event count, an overall health verdict, and one finding per template that represents a genuine issue (omit templates that are routine/benign — an empty findings array is a valid, good report).",
+        "description": "Record the triage report for this run's aggregated log templates. Call this exactly once with the complete report: a short overall summary and one finding per template that represents a genuine issue (omit templates that are routine/benign — an empty findings array is a valid, good report).",
         "strict": true,
         "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["summary", "total_events", "health", "findings"],
+            "required": ["summary", "findings"],
             "properties": {
                 "summary": {
                     "type": "string",
                     "description": "1-3 sentence overview of this run's log activity."
-                },
-                "total_events": {
-                    "type": "integer",
-                    "description": "Sum of counts across all templates considered in this run."
-                },
-                "health": {
-                    "type": "string",
-                    "enum": ["healthy", "degraded", "critical"]
                 },
                 "findings": {
                     "type": "array",
@@ -91,4 +84,20 @@ pub fn triage_report_tool() -> Value {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Totals and the verdict are computed by the analyst; asking the model for
+    /// them produced wrong sums and a `degraded` with nothing above MEDIUM.
+    #[test]
+    fn model_is_not_asked_for_values_the_analyst_computes() {
+        let tool = triage_report_tool();
+        assert_eq!(tool["input_schema"]["required"], json!(["summary", "findings"]));
+        let properties = tool["input_schema"]["properties"].as_object().unwrap();
+        assert!(!properties.contains_key("total_events"));
+        assert!(!properties.contains_key("health"));
+    }
 }

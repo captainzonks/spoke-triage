@@ -7,8 +7,8 @@
 //              writes findings. Never receives raw log lines.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-10-02
-// Version: 0.2.2
+// Modified: 2026-12-03
+// Version: 0.3.0
 // ==============================================================================
 
 mod anthropic;
@@ -130,7 +130,7 @@ async fn main() -> anyhow::Result<()> {
             window_start: pending.window_start,
             window_end: pending.window_end,
             health: "unknown",
-            total_events: templates.iter().map(|t| t.window_count).sum(),
+            total_events: window_total(&templates),
             summary: "DRY RUN — Anthropic was not called, so no severity classification is shown here. See the user message above for exactly what would have been sent.",
             findings: &[],
             model: &cfg.model,
@@ -171,9 +171,9 @@ async fn main() -> anyhow::Result<()> {
                 usage.input_tokens, usage.output_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens
             );
 
-            let health = report.health.clone();
-            let total_events = report.total_events;
-            let model_summary = report.summary.clone();
+            let health = report::health_for(&report.findings);
+            let total_events = window_total(&templates);
+            let model_summary = report::clean_summary(&report.summary);
             let refs = prompt::template_ref_map(&templates);
             let scored = report.into_scored_findings(&refs);
             for r in &scored.rejected {
@@ -187,7 +187,7 @@ async fn main() -> anyhow::Result<()> {
                     scored.rejected.len()
                 )
             };
-            db::write_run_summary(&pool, run_id, &health, &summary, total_events).await?;
+            db::write_run_summary(&pool, run_id, health, &summary, total_events).await?;
             eprintln!("{} findings", scored.kept.len());
             let written = db::write_findings(&pool, run_id, &scored.kept).await?;
             db::mark_run_status(&pool, run_id, "completed").await?;
@@ -199,7 +199,7 @@ async fn main() -> anyhow::Result<()> {
                     instance_name: &cfg.instance_name,
                     window_start: pending.window_start,
                     window_end: pending.window_end,
-                    health: &health,
+                    health,
                     total_events,
                     summary: &summary,
                     findings: &written,
@@ -220,6 +220,11 @@ async fn main() -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+/// Events in this window across the templates sent to the model.
+fn window_total(templates: &[db::PendingTemplate]) -> i64 {
+    templates.iter().map(|t| t.window_count).sum()
 }
 
 async fn run_analysis(
@@ -330,8 +335,6 @@ mod tests {
                 name: schema::TRIAGE_REPORT_TOOL_NAME.to_string(),
                 input: json!({
                     "summary": "one recurring worker exit",
-                    "total_events": 5,
-                    "health": "degraded",
                     "findings": [{
                         "template_ref": "t1",
                         "severity": "LOW",
@@ -357,8 +360,8 @@ mod tests {
 
         let (report, usage, _latency_ms) = run_analysis(&mock, &cfg, &templates, Utc::now(), Utc::now()).await.unwrap();
 
-        assert_eq!(report.health, "degraded");
-        assert_eq!(report.total_events, 5);
+        assert_eq!(report.summary, "one recurring worker exit");
+        assert_eq!(report.findings.len(), 1);
         assert_eq!(usage.input_tokens, 5000);
 
         let sent = mock.requests.lock().unwrap();
@@ -371,6 +374,13 @@ mod tests {
         assert!(!body.contains("cache_control"), "request must not ask for prompt caching (ADR-027)");
         assert!(sent[0].messages[0].content.contains("\"template_ref\": \"t1\""));
         assert!(!sent[0].messages[0].content.contains(&"a".repeat(64)), "full hashes stay out of the prompt");
+    }
+
+    #[test]
+    fn window_total_adds_up_the_counts_of_the_templates_sent() {
+        let templates = [test_template(&"c".repeat(64)), test_template(&"d".repeat(64))];
+        assert_eq!(window_total(&templates), 10);
+        assert_eq!(window_total(&[]), 0);
     }
 
     #[tokio::test]

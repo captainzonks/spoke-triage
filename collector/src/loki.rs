@@ -2,20 +2,24 @@
 // loki.rs - Loki query_range client
 // ==============================================================================
 // Description: Queries Loki for the same four severity buckets as
-//              spoke_log_analysis.sh (docs/spec.md §3.1 step 1), carried over
-//              verbatim from scripts/maintenance/spoke_log_analysis.sh lines
-//              192-195 in the spoke repo. Log queries require query_range —
-//              Loki's instant-query endpoint rejects log-selector queries.
+//              spoke_log_analysis.sh (docs/spec.md §3.1 step 1), from
+//              scripts/maintenance/spoke_log_analysis.sh lines 192-195 in the
+//              spoke repo, with the level buckets widened to any casing. Log
+//              queries require query_range — Loki's instant-query endpoint
+//              rejects log-selector queries.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-09-09
-// Version: 0.1.0
+// Modified: 2026-12-03
+// Version: 0.2.0
 // ==============================================================================
 
 use serde::Deserialize;
 use std::collections::HashMap;
 
-/// (label, LogQL query, limit) — verbatim from spoke_log_analysis.sh.
+/// (label, LogQL query, limit) — from spoke_log_analysis.sh. Label matchers are
+/// case-sensitive and services disagree on casing (`error`, `Error`, `ERROR`),
+/// so the level buckets match case-insensitively. Their limit is Loki's default
+/// `max_entries_limit_per_query`.
 pub const SEVERITY_QUERIES: &[(&str, &str, u32)] = &[
     (
         "critical_fatal",
@@ -24,13 +28,13 @@ pub const SEVERITY_QUERIES: &[(&str, &str, u32)] = &[
     ),
     (
         "errors",
-        r#"{job="docker"} | json | level=~`error|err|ERROR`"#,
-        2000,
+        r#"{job="docker"} | json | level=~`(?i)error|err`"#,
+        5000,
     ),
     (
         "warnings",
-        r#"{job="docker"} | json | level=~`warn|warning|WARN|WARNING`"#,
-        1000,
+        r#"{job="docker"} | json | level=~`(?i)warn|warning`"#,
+        5000,
     ),
     (
         "system_issues",
@@ -101,5 +105,46 @@ impl LokiClient {
             .await?;
 
         Ok(response.data.result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use regex::Regex;
+
+    fn bucket(name: &str) -> (&'static str, u32) {
+        let (_, query, limit) = SEVERITY_QUERIES.iter().find(|(label, ..)| *label == name).unwrap();
+        (query, *limit)
+    }
+
+    /// Loki anchors label matchers at both ends; reproduce that here.
+    fn level_matcher(name: &str) -> Regex {
+        let pattern = bucket(name).0.split_once("level=~`").unwrap().1.split('`').next().unwrap();
+        Regex::new(&format!("^(?:{pattern})$")).unwrap()
+    }
+
+    #[test]
+    fn errors_bucket_matches_every_level_casing() {
+        let re = level_matcher("errors");
+        for level in ["error", "Error", "ERROR", "err", "Err", "ERR"] {
+            assert!(re.is_match(level), "missed {level}");
+        }
+        assert!(!re.is_match("warn"));
+    }
+
+    #[test]
+    fn warnings_bucket_matches_every_level_casing() {
+        let re = level_matcher("warnings");
+        for level in ["warn", "Warn", "WARN", "warning", "Warning", "WARNING"] {
+            assert!(re.is_match(level), "missed {level}");
+        }
+        assert!(!re.is_match("error"));
+    }
+
+    #[test]
+    fn level_buckets_ask_for_lokis_default_entry_ceiling() {
+        assert_eq!(bucket("errors").1, 5000);
+        assert_eq!(bucket("warnings").1, 5000);
     }
 }

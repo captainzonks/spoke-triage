@@ -24,6 +24,22 @@ ADR-029.
 
 ## [Unreleased]
 
+### Changed
+
+- The health verdict is computed from finding severities (`critical` for any
+  CRITICAL, `degraded` for any HIGH, otherwise `healthy`) and the event total
+  from the stored counts; the model is no longer asked for either (ADR-032).
+- The `errors` and `warnings` Loki queries return up to 5000 entries each, up
+  from 2000 and 1000.
+
+### Fixed
+
+- Peer search failures that quote a search query and a username now collapse
+  into one template with both values replaced. Exemplar lines are unchanged.
+- Log levels are matched in any casing. Lines labelled `Error` or `Warning`
+  were silently left out of every report.
+- Tool-call markup the model sometimes wrote into the run summary is removed.
+
 ### Security
 
 - Runtime images are built from `alpine:3.24.4` instead of `alpine:latest` and

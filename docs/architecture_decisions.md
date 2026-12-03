@@ -9,7 +9,7 @@
 # Author: Matt Barham
 # Created: 2026-09-08
 # Modified: 2026-12-03
-# Version: 0.9.1
+# Version: 0.10.0
 # ==============================================================================
 # Document Type: ADR log
 # Audience: Implementers and reviewers of spoke-triage
@@ -874,3 +874,36 @@ applied.
 - If the collector ever needs another destination, add it to the
   `collector` profile deliberately; don't attach the collector to a
   network directly.
+
+## ADR-032: The Analyst, Not the Model, Computes the Verdict and Totals
+
+**Decision**: Remove `health` and `total_events` from the `triage_report`
+tool schema. The analyst derives the verdict from the severities in the
+report (any CRITICAL is `critical`, else any HIGH is `degraded`, else
+`healthy`) and sums the window counts of the templates it sent. It also cuts
+leaked tool-call markup from the end of the model's summary.
+
+**Context**: The prompt never defined the three verdicts, so the model chose
+freely and reported `degraded` for runs whose worst finding was MEDIUM. Its
+event totals disagreed with the stored counts. Some summaries ended in
+fragments of the tool call itself, usually around `total_events`, and those
+reached the emailed report.
+
+**Alternatives considered**:
+- **Describe the verdicts in the prompt.** Cheaper, but still a free choice
+  that can contradict the findings listed under it.
+- **Compute in the analyst (chosen).** Deterministic, testable without an
+  API call, and the schema gets smaller.
+
+**Rationale**:
+- Arithmetic and fixed rules belong in code; the model's job is judging each
+  template's severity.
+- The verdict counts every finding the model returned, including one later
+  dropped for citing an unknown `template_ref`, so a bad reference cannot
+  turn a CRITICAL report into a healthy one.
+
+**Consequences**:
+- A run with only MEDIUM findings is now `healthy`.
+- Removing `total_events` is expected to stop most leaks (not proven), which
+  is why the summary is still cleaned.
+- Stored runs are not rewritten.
