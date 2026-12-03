@@ -8,8 +8,8 @@
 #              this Cargo.lock; see ADR-022.
 # Author: Matt Barham
 # Created: 2026-09-26
-# Modified: 2026-09-26
-# Version: 0.1.0
+# Modified: 2026-12-03
+# Version: 0.1.1
 # ==============================================================================
 # Documentation:
 #   - https://embarkstudios.github.io/cargo-deny/checks/cfg.html
@@ -24,7 +24,11 @@ all-features = true
 unmaintained = "all"
 unsound = "all"
 yanked = "deny"
-ignore = []
+ignore = [
+    # chrono was declared unmaintained with no safe upgrade. It is not a
+    # vulnerability report. Remove this entry once chrono is replaced.
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; replacement not yet done" },
+]
 
 [licenses]
 confidence-threshold = 0.8

@@ -7,17 +7,19 @@
 #              (docs/spec.md §3.2, ADR-015). No compiled app — iptables +
 #              dig + a small POSIX shell loop.
 # Author: Matt Barham
-# Version: 0.1.2
+# Modified: 2026-12-03
+# Version: 0.1.3
 # ==============================================================================
-# Base Image: alpine:latest
+# Base Image: alpine:3.24.4
 # Security: runs as root (NET_ADMIN + iptables require it), cap_drop ALL
 #           except NET_ADMIN/NET_RAW at the compose layer — this is the only
 #           container in spoke-triage that needs elevated network caps.
 # ==============================================================================
 
-FROM alpine:latest
+FROM alpine:3.24.4
 
-RUN apk add --no-cache iptables bind-tools
+# The tagged image can trail the package repository, so take pending fixes.
+RUN apk upgrade --no-cache && apk add --no-cache iptables bind-tools
 
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

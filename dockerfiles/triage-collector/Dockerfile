@@ -8,10 +8,10 @@
 #              only the collector binary + migrations in the final image.
 # Author: Matt Barham
 # Created: 2026-09-10
-# Modified: 2026-10-20
-# Version: 0.2.1
+# Modified: 2026-12-03
+# Version: 0.2.2
 # ==============================================================================
-# Base Images: rust:1.100.0-slim (builder), alpine:latest (runtime)
+# Base Images: rust:1.100.0-slim (builder), alpine:3.24.4 (runtime)
 # Target Architecture: x86_64-unknown-linux-musl (static binary)
 # Security: non-root user, minimal Alpine runtime, no outbound network needed
 # ==============================================================================
@@ -46,9 +46,10 @@ RUN cargo auditable build --release --target x86_64-unknown-linux-musl -p spoke-
 # RUNTIME STAGE
 #=============================================================================
 
-FROM alpine:latest
+FROM alpine:3.24.4
 
-RUN apk add --no-cache ca-certificates
+# The tagged image can trail the package repository, so take pending fixes.
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
 
 ARG BUILD_DATE
 ARG VCS_REF
