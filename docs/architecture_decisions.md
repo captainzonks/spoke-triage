@@ -8,8 +8,8 @@
 #              log, cross-referenced from spoke rather than merged into it.
 # Author: Matt Barham
 # Created: 2026-09-08
-# Modified: 2026-09-27
-# Version: 0.9.0
+# Modified: 2026-12-03
+# Version: 0.9.1
 # ==============================================================================
 # Document Type: ADR log
 # Audience: Implementers and reviewers of spoke-triage
@@ -492,6 +492,8 @@ in the same change set.
   Trivy results move with upstream and Dependabot can't propose a bump
   for `latest`. `trivy.yml` builds with `--pull` so it always scans the
   current base; a locally cached base can be older than what CI sees.
+  *Updated 2026-12-03: the runtime stages now pin `alpine:3.24.4` and apply
+  pending package upgrades at build time.*
   Pinning the bases is left as follow-up work.
 - Trivy scans OS packages only here. The Rust binaries are not built with
   `cargo auditable`, so crate vulnerabilities are covered by cargo-deny,
@@ -663,7 +665,8 @@ scans OS packages only here"); this ADR closes it.
   dismissed with a reason.
 - The base images are still floating (`rust:1-slim`, `alpine:latest`), so
   SBOM contents move with upstream between runs. Pinning them is separate
-  work.
+  work. *Updated 2026-12-03: the runtime base is pinned to `alpine:3.24.4`;
+  package upgrades at build time still move with upstream.*
 
 ## ADR-026: Secrets Kept Out of Config Behind a Redacting Type; Loki Over Internal HTTP Accepted
 

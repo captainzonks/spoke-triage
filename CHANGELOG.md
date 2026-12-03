@@ -7,7 +7,7 @@ CHANGELOG.md - Release history
 Description: Notable changes in each release, newest first
 Author: Matt Barham
 Created: 2026-09-27
-Modified: 2026-11-16
+Modified: 2026-12-03
 Version: 0.4.4
 ==============================================================================
 Document Type: Changelog
@@ -21,6 +21,17 @@ All notable changes to this project are documented here. The format follows
 follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). What
 counts as a breaking change for a Spoke module is defined in the Spoke hub's
 ADR-029.
+
+## [Unreleased]
+
+### Security
+
+- Runtime images are built from `alpine:3.24.4` instead of `alpine:latest` and
+  apply pending package updates, picking up BusyBox and OpenSSL fixes.
+- `url` updated for RUSTSEC-2026-0592, and the yanked `pin-project-lite`
+  0.2.17 replaced.
+- The unmaintained notice for `chrono` (RUSTSEC-2026-0543) is ignored in
+  `deny.toml` until the crate is replaced.
 
 ## [0.4.4] - 2026-11-16
 

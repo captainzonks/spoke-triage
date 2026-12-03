@@ -8,8 +8,8 @@ Description: AI-triaged Loki log analysis — aggregate, normalize/redact,
              classify, persist, report, track cost
 Author: Matt Barham
 Created: 2026-09-09
-Modified: 2026-09-27
-Version: 0.5.0
+Modified: 2026-12-03
+Version: 0.5.1
 ==============================================================================
 Document Type: Reference
 Audience: Developer
@@ -282,7 +282,7 @@ accumulated.
 ## Custom builds
 
 Both `triage-collector` and `triage-analyst` are multi-stage Rust builds
-(`rust:1.100.0-slim` builder targeting `x86_64-unknown-linux-musl`, `alpine:latest`
+(`rust:1.100.0-slim` builder targeting `x86_64-unknown-linux-musl`, `alpine:3.24.4`
 runtime, static binary, non-root). `triage-egress-guard` is plain Alpine +
 `iptables`/`bind-tools` running a POSIX shell entrypoint — no compiled app.
 Build with `docker compose build`.
