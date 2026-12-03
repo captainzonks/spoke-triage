@@ -9,8 +9,8 @@
 //              guarantee that every possible secret shape is caught.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-09-25
-// Version: 0.3.0
+// Modified: 2026-12-03
+// Version: 0.4.0
 // ==============================================================================
 
 use regex::Regex;
@@ -37,6 +37,7 @@ struct Patterns {
     hex_run: Regex,
     labeled_pid: Regex,
     number: Regex,
+    peer_search: Regex,
     labeled_secret: Regex,
     cred_prefix: Regex,
     base64_blob: Regex,
@@ -139,6 +140,10 @@ fn patterns() -> &'static Patterns {
         // check right after it (followed by whitespace/EOL, also
         // non-word) never matches — the character class itself already
         // bounds the match correctly without one.
+        // A peer-to-peer search failure quotes what a stranger searched for
+        // and their username. Neither has a recognisable shape, so the
+        // surrounding phrase is the anchor.
+        peer_search: Regex::new(r"\bquery '.*' requested by .+? with token\b").unwrap(),
         base64_blob: Regex::new(r"\b(?:[A-Za-z0-9+/]{4}){5,}(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
             .unwrap(),
     })
@@ -149,7 +154,8 @@ fn patterns() -> &'static Patterns {
 /// enforces this function never leaks an IP/email/UUID/path/hex secret.
 pub fn normalize(line: &str) -> String {
     let p = patterns();
-    let s = p.timestamp.replace_all(line, "<TIMESTAMP>");
+    let s = p.peer_search.replace_all(line, "query '<QUERY>' requested by <USER> with token");
+    let s = p.timestamp.replace_all(&s, "<TIMESTAMP>");
     let s = p
         .us_datetime
         .replace_all(&s, |caps: &regex::Captures| format!("{}<TIMESTAMP>", &caps[1]));
@@ -198,6 +204,17 @@ mod tests {
         assert!(out.contains("<TIMESTAMP>"));
         assert!(out.contains("<IPV4>"));
         assert!(out.contains("<EMAIL>"));
+    }
+
+    /// A peer search failure carries two free-text values; without this each
+    /// one became its own template and filled the per-run template cap.
+    #[test]
+    fn peer_search_query_and_username_collapse_to_one_template() {
+        let a = "[12:00:01 WRN] Error resolving search response for query 'blue train' requested by listener one with token 41: timed out";
+        let b = "[12:00:09 WRN] Error resolving search response for query 'rock 'n' roll' requested by other_peer with token 7: timed out";
+        let out = normalize(a);
+        assert_eq!(out, normalize(b));
+        assert!(out.contains("query '<QUERY>' requested by <USER> with token <NUM>"), "{out}");
     }
 
     #[test]

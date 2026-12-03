@@ -7,7 +7,7 @@ CHANGELOG.md - Release history
 Description: Notable changes in each release, newest first
 Author: Matt Barham
 Created: 2026-09-27
-Modified: 2026-11-16
+Modified: 2026-12-03
 Version: 0.4.4
 ==============================================================================
 Document Type: Changelog
@@ -21,6 +21,24 @@ All notable changes to this project are documented here. The format follows
 follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). What
 counts as a breaking change for a Spoke module is defined in the Spoke hub's
 ADR-029.
+
+## [Unreleased]
+
+### Changed
+
+- The health verdict is computed from finding severities (`critical` for any
+  CRITICAL, `degraded` for any HIGH, otherwise `healthy`) and the event total
+  from the stored counts; the model is no longer asked for either (ADR-032).
+- The `errors` and `warnings` Loki queries return up to 5000 entries each, up
+  from 2000 and 1000.
+
+### Fixed
+
+- Peer search failures that quote a search query and a username now collapse
+  into one template with both values replaced. Exemplar lines are unchanged.
+- Log levels are matched in any casing. Lines labelled `Error` or `Warning`
+  were silently left out of every report.
+- Tool-call markup the model sometimes wrote into the run summary is removed.
 
 ## [0.4.4] - 2026-11-16
 

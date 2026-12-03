@@ -13,8 +13,8 @@
 //              longer version of that reasoning.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-10-02
-// Version: 0.3.0
+// Modified: 2026-12-03
+// Version: 0.3.1
 // ==============================================================================
 
 use crate::db::PendingTemplate;
@@ -70,7 +70,7 @@ Every finding must be traceable to exemplar lines present below. Specifically:
 const TASK_INSTRUCTIONS: &str = r#"You are analyzing server logs for a Spoke infrastructure instance. Below are normalized log templates aggregated from Loki: each one represents one or more structurally-identical raw log lines with variable substrings (timestamps, IPs, UUIDs, etc.) replaced by typed placeholders, plus a few verbatim exemplar lines.
 
 This run covers ONE analysis window, stated above the templates. For each template:
-- `count` is the number of occurrences inside this window — use it for volume and severity, and for `total_events`.
+- `count` is the number of occurrences inside this window — use it for volume and severity.
 - `lifetime_count` is the total across all prior runs — context only, not this window's volume.
 - `first_seen` / `last_seen` span the template's full history; `new_this_window: true` means it first appeared in this window.
 Describe the window as the period covered; never describe the lifetime span as the length of this run.

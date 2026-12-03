@@ -7,8 +7,8 @@
 //              defensively rather than assuming the wire never misbehaves.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-10-10
-// Version: 0.3.0
+// Modified: 2026-12-03
+// Version: 0.4.0
 // ==============================================================================
 
 use crate::anthropic::{ContentBlock, MessagesResponse};
@@ -20,8 +20,6 @@ use std::collections::HashMap;
 #[derive(Debug, Deserialize)]
 pub struct Report {
     pub summary: String,
-    pub total_events: i64,
-    pub health: String,
     pub findings: Vec<RawFinding>,
 }
 
@@ -52,6 +50,37 @@ pub fn parse_report(response: &MessagesResponse) -> anyhow::Result<Report> {
         .ok_or_else(|| anyhow::anyhow!("no {TRIAGE_REPORT_TOOL_NAME} tool_use block in response"))?;
 
     Ok(serde_json::from_value(input.clone())?)
+}
+
+/// The run verdict follows from the worst severity reported. It is decided
+/// here, not by the model, which called runs `degraded` with nothing above
+/// MEDIUM (ADR-032).
+pub fn health_for(findings: &[RawFinding]) -> &'static str {
+    let has = |severity: &str| findings.iter().any(|f| f.severity == severity);
+    if has("CRITICAL") {
+        "critical"
+    } else if has("HIGH") {
+        "degraded"
+    } else {
+        "healthy"
+    }
+}
+
+/// Shown when the model's summary was nothing but leaked tool-call markup.
+pub const NO_SUMMARY: &str = "(The model returned no usable summary.)";
+
+/// Where the model has been seen to run past the end of the summary string and
+/// write the rest of the tool call into it.
+const LEAK_MARKERS: &[&str] = &["<parameter name=", "antml:parameter", "\"total_events\"", "\", \"findings\""];
+
+/// Cuts leaked tool-call markup off the end of the model's summary.
+pub fn clean_summary(raw: &str) -> String {
+    let Some(cut) = LEAK_MARKERS.iter().filter_map(|marker| raw.find(marker)).min() else {
+        return raw.to_string();
+    };
+    // What is left ends in the closing quote and separator of the leaked JSON.
+    let head = raw[..cut].trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | ',' | '<' | '/'));
+    if head.is_empty() { NO_SUMMARY.to_string() } else { head.to_string() }
 }
 
 /// A finding the model attributed to a template_ref that was not in the
@@ -172,8 +201,6 @@ mod tests {
                 name: TRIAGE_REPORT_TOOL_NAME.to_string(),
                 input: json!({
                     "summary": "one degraded service",
-                    "total_events": 42,
-                    "health": "degraded",
                     "findings": [{
                         "template_ref": "t1",
                         "severity": "HIGH",
@@ -190,9 +217,58 @@ mod tests {
         };
 
         let report = parse_report(&response).unwrap();
-        assert_eq!(report.health, "degraded");
+        assert_eq!(report.summary, "one degraded service");
         assert_eq!(report.findings.len(), 1);
         assert_eq!(report.findings[0].severity, "HIGH");
+    }
+
+    fn with_severity(severity: &str) -> RawFinding {
+        RawFinding { severity: severity.to_string(), ..raw("t1", "issue") }
+    }
+
+    #[test]
+    fn health_is_critical_when_any_finding_is_critical() {
+        let findings = [with_severity("LOW"), with_severity("HIGH"), with_severity("CRITICAL")];
+        assert_eq!(health_for(&findings), "critical");
+    }
+
+    #[test]
+    fn health_is_degraded_when_the_worst_finding_is_high() {
+        let findings = [with_severity("MEDIUM"), with_severity("HIGH")];
+        assert_eq!(health_for(&findings), "degraded");
+    }
+
+    #[test]
+    fn health_is_healthy_below_high_and_with_no_findings() {
+        let findings = [with_severity("MEDIUM"), with_severity("LOW"), with_severity("INFO")];
+        assert_eq!(health_for(&findings), "healthy");
+        assert_eq!(health_for(&[]), "healthy");
+    }
+
+    #[test]
+    fn clean_summary_leaves_ordinary_prose_alone() {
+        let summary = "Three \"worker exited\" errors in 1,204 events; the \"health\" check recovered.";
+        assert_eq!(clean_summary(summary), summary);
+    }
+
+    #[test]
+    fn clean_summary_cuts_every_observed_leak_shape() {
+        let leaks = [
+            "\", \"total_events\": 1531",
+            "\", \"total_events\">1188",
+            "\",\n<parameter name=\"total_events\">1669",
+            "\", antml:parameter>\n<parameter name=\"total_events\">2854",
+            "\", \"findings\": []",
+        ];
+        for leak in leaks {
+            let raw_summary = format!("All routine.{leak}");
+            assert_eq!(clean_summary(&raw_summary), "All routine.", "leak: {leak:?}");
+        }
+    }
+
+    #[test]
+    fn clean_summary_says_so_when_nothing_but_markup_came_back() {
+        assert_eq!(clean_summary("<parameter name=\"summary\">"), NO_SUMMARY);
     }
 
     fn raw(template_ref: &str, issue: &str) -> RawFinding {
@@ -209,7 +285,7 @@ mod tests {
     }
 
     fn report_with(findings: Vec<RawFinding>) -> Report {
-        Report { summary: String::new(), total_events: 0, health: "healthy".to_string(), findings }
+        Report { summary: String::new(), findings }
     }
 
     fn refs() -> HashMap<String, String> {

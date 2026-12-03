@@ -84,7 +84,8 @@ only those two (ADR-028). *Corrected 2026-09-27: this section first said
 `troxy` and could reach the internet.* Responsibilities:
 
 1. Query Loki (`query_range`, same four severities as the current script:
-   `critical_fatal`, `errors`, `warnings`, `system_issues`).
+   `critical_fatal`, `errors`, `warnings`, `system_issues`). The two level
+   buckets match the `level` label in any casing.
 2. Normalize each log line to a template (§4).
 3. Aggregate by `template_hash`: count, first_seen, last_seen, contributing
    services, up to N verbatim exemplar lines.
@@ -195,8 +196,11 @@ exactly server-side — no fence-stripping, no empty-output handling.
 
 Preserve the existing severity ladder (CRITICAL/HIGH/MEDIUM/LOW/INFO) and
 per-finding fields (service, issue, count, first_seen, last_seen,
-recommendation) from the current script, plus the top-level summary,
-total_events, and health verdict. Add:
+recommendation) from the current script, plus the top-level summary. The
+run's `total_events` and health verdict are **computed by the analyst, never
+asked of the model** (ADR-032): the total is the sum of the window counts of
+the templates sent, and the verdict is `critical` if any finding is CRITICAL,
+`degraded` if any is HIGH, otherwise `healthy`. Add:
 
 - `template_hash` on every finding, joining back to the collector's data.
   The model never copies the 64-char digest: each template is sent with a
