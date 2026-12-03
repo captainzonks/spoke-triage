@@ -40,6 +40,15 @@ ADR-029.
   were silently left out of every report.
 - Tool-call markup the model sometimes wrote into the run summary is removed.
 
+### Security
+
+- Runtime images are built from `alpine:3.24.4` instead of `alpine:latest` and
+  apply pending package updates, picking up BusyBox and OpenSSL fixes.
+- `url` updated for RUSTSEC-2026-0592, and the yanked `pin-project-lite`
+  0.2.17 replaced.
+- The unmaintained notice for `chrono` (RUSTSEC-2026-0543) is ignored in
+  `deny.toml` until the crate is replaced.
+
 ## [0.4.4] - 2026-11-16
 
 ### Changed
