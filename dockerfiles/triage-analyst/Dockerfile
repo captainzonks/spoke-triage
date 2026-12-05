@@ -20,7 +20,7 @@
 # BUILD STAGE
 #=============================================================================
 
-FROM rust:1.100.0-slim AS builder
+FROM rust:1.100.1-slim AS builder
 
 RUN apt update -qq && apt install -y -qq --no-install-recommends musl-tools pkg-config
 
