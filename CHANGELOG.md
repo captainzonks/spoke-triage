@@ -7,8 +7,8 @@ CHANGELOG.md - Release history
 Description: Notable changes in each release, newest first
 Author: Matt Barham
 Created: 2026-09-27
-Modified: 2026-12-07
-Version: 0.5.0
+Modified: 2026-12-08
+Version: 0.5.1
 ==============================================================================
 Document Type: Changelog
 Audience: Operator, Module Developer
@@ -21,6 +21,12 @@ All notable changes to this project are documented here. The format follows
 follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). What
 counts as a breaking change for a Spoke module is defined in the Spoke hub's
 ADR-029.
+
+## [0.5.1] - 2026-12-08
+
+### Fixed
+
+- deps: Update serde_json to 1.0.157 for RUSTSEC-2026-0649 and -0650 (#47)
 
 ## [Unreleased]
 
