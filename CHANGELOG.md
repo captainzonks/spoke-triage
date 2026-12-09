@@ -7,8 +7,8 @@ CHANGELOG.md - Release history
 Description: Notable changes in each release, newest first
 Author: Matt Barham
 Created: 2026-09-27
-Modified: 2026-12-07
-Version: 0.5.0
+Modified: 2026-12-08
+Version: 0.5.1
 ==============================================================================
 Document Type: Changelog
 Audience: Operator, Module Developer
@@ -24,10 +24,16 @@ ADR-029.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-08
+
+### Fixed
+
+- deps: Move off the yanked serde 1.0.229 (#49)
+
 ### Security
 
 - `serde_json` updated from 1.0.154 to 1.0.157 for RUSTSEC-2026-0649 and
-  RUSTSEC-2026-0650.
+  RUSTSEC-2026-0650 (#47).
 
 ## [0.5.0] - 2026-12-03
 
