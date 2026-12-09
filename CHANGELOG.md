@@ -22,19 +22,18 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). What
 counts as a breaking change for a Spoke module is defined in the Spoke hub's
 ADR-029.
 
+## [Unreleased]
+
 ## [0.5.1] - 2026-12-08
 
 ### Fixed
 
-- deps: Update serde_json to 1.0.157 for RUSTSEC-2026-0649 and -0650 (#47)
 - deps: Move off the yanked serde 1.0.229 (#49)
-
-## [Unreleased]
 
 ### Security
 
 - `serde_json` updated from 1.0.154 to 1.0.157 for RUSTSEC-2026-0649 and
-  RUSTSEC-2026-0650.
+  RUSTSEC-2026-0650 (#47).
 
 ## [0.5.0] - 2026-12-03
 
