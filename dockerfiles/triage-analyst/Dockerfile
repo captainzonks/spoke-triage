@@ -20,7 +20,7 @@
 # BUILD STAGE
 #=============================================================================
 
-FROM rust:1.100.0-slim AS builder
+FROM rust:1.100.1-slim AS builder
 
 RUN apt update -qq && apt install -y -qq --no-install-recommends musl-tools pkg-config
 
@@ -46,7 +46,7 @@ RUN cargo auditable build --release --target x86_64-unknown-linux-musl -p spoke-
 # RUNTIME STAGE
 #=============================================================================
 
-FROM alpine:3.24.4
+FROM alpine:3.25.0
 
 # The tagged image can trail the package repository, so take pending fixes.
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
