@@ -8,7 +8,7 @@ Description: Notable changes in each release, newest first
 Author: Matt Barham
 Created: 2026-09-27
 Modified: 2027-01-01
-Version: 0.5.3
+Version: 0.6.0
 ==============================================================================
 Document Type: Changelog
 Audience: Operator, Module Developer
@@ -21,6 +21,12 @@ All notable changes to this project are documented here. The format follows
 follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). What
 counts as a breaking change for a Spoke module is defined in the Spoke hub's
 ADR-029.
+
+## [0.6.0] - 2027-01-01
+
+### Added
+
+- Support Claude Haiku 5.5 in the analyst (#56)
 
 ## [Unreleased]
 
