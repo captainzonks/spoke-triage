@@ -8,8 +8,8 @@ Description: AI-triaged Loki log analysis — aggregate, normalize/redact,
              classify, persist, report, track cost
 Author: Matt Barham
 Created: 2026-09-09
-Modified: 2026-12-03
-Version: 0.5.1
+Modified: 2027-01-01
+Version: 0.5.2
 ==============================================================================
 Document Type: Reference
 Audience: Developer
@@ -140,6 +140,11 @@ severity, the database decides novelty.
 - Default model `claude-haiku-4-5` — classification over pre-aggregated,
   pre-redacted input doesn't need a larger tier; escalate only if eval data
   shows under-classification on real logs.
+- `claude-haiku-5-5` also works. It is cheaper, and in a five-run replay it
+  reported more findings than 4.5. It is asked to think before it answers,
+  so a run takes longer, and its verdict can differ between two runs on the
+  same input
+  ([ADR-033](docs/architecture_decisions.md#adr-033-claude-haiku-55-thinks-before-it-reports)).
 - One model call per run: the ~150 highest-priority log patterns (new
   ones first), after `benign` verdicts are filtered out. About $0.10 a run
   on Haiku 4.5 at the default cap of 150 patterns.
@@ -242,7 +247,7 @@ entirely.
 | `TRIAGE_EXEMPLAR_LIMIT`          | `3`                               | Verbatim exemplar lines kept per template    |
 | `TRIAGE_MODEL`                   | `claude-haiku-4-5`                | Anthropic model                              |
 | `TRIAGE_MONTHLY_BUDGET_USD`      | `20`                              | Hard monthly spend cap                       |
-| `TRIAGE_MAX_TOKENS`              | `4096`                            | Max output tokens per call                   |
+| `TRIAGE_MAX_TOKENS`              | `4096`                            | Max output tokens per call (Haiku 5.5: at least 16000) |
 | `TRIAGE_KNOWN_PATTERNS_PATH`     | `/app/known_patterns.md`          | In-container path to the patterns file       |
 | `TRIAGE_EGRESS_ANTHROPIC_HOST`   | `api.anthropic.com`               | Host the egress guard allowlists             |
 | `TRIAGE_EGRESS_REFRESH_SECONDS`  | `300`                             | Allowlist rebuild interval                   |

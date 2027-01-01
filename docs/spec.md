@@ -10,8 +10,8 @@
 #              docs/architecture_decisions.md.
 # Author: Matt Barham
 # Created: 2026-09-08
-# Modified: 2026-10-10
-# Version: 0.3.3
+# Modified: 2027-01-01
+# Version: 0.4.0
 # ==============================================================================
 # Document Type: Spec
 # Audience: Implementers of spoke-triage; reviewers approving before code
@@ -335,6 +335,11 @@ cheapest tier and the evidence-rule-constrained, schema-forced output leaves
 little room for the kind of judgment calls that would justify Sonnet-tier
 cost. Escalate to `claude-sonnet-5` only if eval data shows Haiku
 under-classifying severity on real Spoke logs.
+
+`claude-haiku-5-5` is supported as an option (ADR-033). Per MTok in/out:
+`$0.10`/`$0.50` for prompts up to 100,000 tokens, `$0.50`/`$2.50` above
+(rates cached 2026-12-10; verify live). It gets an unforced tool call, no
+`strict` flag, `medium` effort and at least 16,000 max tokens.
 
 - *Superseded by ADR-027: no prompt caching (one call a day never reads a
   cache back).* Original text: Prompt caching on the static system prompt (evidence rules, ~1KB, cheap to

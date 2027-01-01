@@ -8,13 +8,16 @@
 //              verdict are absent too: the analyst computes them (ADR-032).
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-12-03
-// Version: 0.2.0
+// Modified: 2027-01-01
+// Version: 0.3.0
 // ==============================================================================
 
 use serde_json::{json, Value};
 
 pub const TRIAGE_REPORT_TOOL_NAME: &str = "triage_report";
+
+/// The severities `finding.severity` accepts.
+pub const SEVERITIES: [&str; 5] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 
 pub fn triage_report_tool() -> Value {
     json!({
@@ -52,7 +55,7 @@ pub fn triage_report_tool() -> Value {
                             },
                             "severity": {
                                 "type": "string",
-                                "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+                                "enum": SEVERITIES
                             },
                             "service": {
                                 "type": "string",

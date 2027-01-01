@@ -8,8 +8,8 @@
 #              log, cross-referenced from spoke rather than merged into it.
 # Author: Matt Barham
 # Created: 2026-09-08
-# Modified: 2026-12-03
-# Version: 0.10.0
+# Modified: 2027-01-01
+# Version: 0.11.0
 # ==============================================================================
 # Document Type: ADR log
 # Audience: Implementers and reviewers of spoke-triage
@@ -907,3 +907,41 @@ reached the emailed report.
 - Removing `total_events` is expected to stop most leaks (not proven), which
   is why the summary is still cleaned.
 - Stored runs are not rewritten.
+
+---
+
+## ADR-033: Claude Haiku 5.5 Thinks Before It Reports
+
+**Decision**: For `claude-haiku-5-5` the analyst sends `tool_choice: auto`
+with an instruction to call `triage_report` once, drops `strict` from the
+tool, and sets `medium` effort with at least 16,000 max tokens. Claude Haiku
+4.5 keeps the forced, strict call. Any reply with nothing usable in it (a
+refusal, no tool call, a shape or severity that does not fit, a placeholder
+summary) is recorded with its cost, fails the run and is mailed with the
+reason. `claude-haiku-4-5` stays the default.
+
+**Context**: Past runs were replayed on both models. With the request used
+for 4.5, Haiku 5.5 returned `placeholder` text in four of five runs. A forced
+tool call skips thinking. Allowing thinking helped, but with `strict` set
+about half the replies were still an empty report, which would have mailed as
+`healthy`. Without `strict`, 6 of 6 prototype replays and 10 of 10 replays of
+the final code returned a report.
+
+**Alternatives considered**:
+- **Change only the model name.** Fails as above.
+- **Retry a placeholder reply.** Pays twice and leaves the cause in place.
+- **Unforced, not strict, thinking (chosen).**
+
+**Rationale**:
+- Without `strict` the API no longer guarantees the shape, so the analyst
+  checks it, including the severities the `finding` table accepts.
+- A failed run with a stated reason is visible. An empty healthy report is
+  not.
+
+**Consequences**:
+- A Haiku 5.5 run takes about 10 to 40 seconds instead of 3 to 15.
+- The number of findings, their severity and so the verdict vary between
+  runs on the same input.
+- Thinking tokens are billed as output, and prompts over 100,000 tokens are
+  billed at the higher rate.
+

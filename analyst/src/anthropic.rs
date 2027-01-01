@@ -10,8 +10,8 @@
 //              serde_json against the documented JSON contract directly.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-09-27
-// Version: 0.1.3
+// Modified: 2027-01-01
+// Version: 0.2.0
 // ==============================================================================
 
 use async_trait::async_trait;
@@ -31,6 +31,8 @@ pub struct MessagesRequest {
     pub messages: Vec<MessageParam>,
     pub tools: Vec<Value>,
     pub tool_choice: ToolChoice,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_config: Option<Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -51,12 +53,25 @@ pub struct MessageParam {
 pub enum ToolChoice {
     #[serde(rename = "tool")]
     Tool { name: String },
+    #[serde(rename = "auto")]
+    Auto {},
 }
 
 #[derive(Debug, Deserialize)]
 pub struct MessagesResponse {
     pub content: Vec<ContentBlock>,
     pub usage: Usage,
+    #[serde(default)]
+    pub stop_reason: Option<String>,
+    #[serde(default)]
+    pub stop_details: Option<StopDetails>,
+}
+
+/// Populated only when `stop_reason` is `refusal`. `category` is an open set
+/// and may be null.
+#[derive(Debug, Clone, Deserialize)]
+pub struct StopDetails {
+    pub category: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -192,7 +207,9 @@ pub mod mock {
                 tools: request.tools.clone(),
                 tool_choice: match &request.tool_choice {
                     ToolChoice::Tool { name } => ToolChoice::Tool { name: name.clone() },
+                    ToolChoice::Auto {} => ToolChoice::Auto {},
                 },
+                output_config: request.output_config.clone(),
             });
             Ok(MessagesResponse {
                 content: self.response.content.iter().map(clone_block).collect(),
@@ -202,6 +219,8 @@ pub mod mock {
                     cache_creation_input_tokens: self.response.usage.cache_creation_input_tokens,
                     cache_read_input_tokens: self.response.usage.cache_read_input_tokens,
                 },
+                stop_reason: self.response.stop_reason.clone(),
+                stop_details: self.response.stop_details.clone(),
             })
         }
     }

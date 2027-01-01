@@ -7,8 +7,8 @@
 //              defensively rather than assuming the wire never misbehaves.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-12-03
-// Version: 0.4.0
+// Modified: 2027-01-01
+// Version: 0.4.1
 // ==============================================================================
 
 use crate::anthropic::{ContentBlock, MessagesResponse};
@@ -214,6 +214,8 @@ mod tests {
                 }),
             }],
             usage: Usage::default(),
+            stop_reason: None,
+            stop_details: None,
         };
 
         let report = parse_report(&response).unwrap();
@@ -421,6 +423,8 @@ mod tests {
         let response = MessagesResponse {
             content: vec![ContentBlock::Text { text: "hello".to_string() }],
             usage: Usage::default(),
+            stop_reason: None,
+            stop_details: None,
         };
         assert!(parse_report(&response).is_err());
     }

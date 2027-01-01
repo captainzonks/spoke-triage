@@ -7,8 +7,8 @@
 //              writes findings. Never receives raw log lines.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-12-03
-// Version: 0.3.0
+// Modified: 2027-01-01
+// Version: 0.4.0
 // ==============================================================================
 
 mod anthropic;
@@ -146,7 +146,7 @@ async fn main() -> anyhow::Result<()> {
 
     let transport = AnthropicTransport::new(secrets.anthropic_api_key);
     match run_analysis(&transport, &cfg, &templates, pending.window_start, pending.window_end).await {
-        Ok((report, usage, latency_ms)) => {
+        Ok((analysis, usage, latency_ms)) => {
             let cost = cost::estimate_cost_usd(
                 &cfg.model,
                 usage.input_tokens,
@@ -171,6 +171,35 @@ async fn main() -> anyhow::Result<()> {
                 usage.input_tokens, usage.output_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens
             );
 
+            let report = match analysis {
+                Analysis::Report(report) => report,
+                // The call is billed and recorded above. Say so by mail and
+                // fail the run, so it is visible rather than an empty report.
+                Analysis::NoReport { reason } => {
+                    db::mark_run_status(&pool, run_id, "failed").await?;
+                    let summary = no_report_summary(&reason);
+                    send_report(
+                        &mail_transport,
+                        &cfg,
+                        ReportContext {
+                            instance_name: &cfg.instance_name,
+                            window_start: pending.window_start,
+                            window_end: pending.window_end,
+                            health: "unknown",
+                            total_events: window_total(&templates),
+                            summary: &summary,
+                            findings: &[],
+                            model: &cfg.model,
+                            run_cost_usd: cost,
+                            month_to_date_usd: spend + cost,
+                            monthly_budget_usd: cfg.monthly_budget_usd,
+                            generated_at: chrono::Utc::now(),
+                        },
+                    )
+                    .await;
+                    anyhow::bail!("no usable report: {reason}");
+                }
+            };
             let health = report::health_for(&report.findings);
             let total_events = window_total(&templates);
             let model_summary = report::clean_summary(&report.summary);
@@ -222,6 +251,80 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What the model did with the request.
+enum Analysis {
+    Report(report::Report),
+    /// A billed reply with nothing usable in it: a refusal, no tool call, or
+    /// a tool call that is empty or does not fit the schema.
+    NoReport { reason: String },
+}
+
+fn no_report_summary(reason: &str) -> String {
+    format!(
+        "AI triage produced no report for this run: {reason}. \
+         Aggregation and history are still current; no severity classification was performed."
+    )
+}
+
+/// Claude Haiku 5.5 skips thinking when the tool call is forced, and then
+/// often fills the report with placeholders, which a strict schema makes worse.
+fn needs_thinking(model: &str) -> bool {
+    model == "claude-haiku-5-5"
+}
+
+/// `max_tokens` floor for a request that thinks: thinking counts toward it.
+const THINKING_MAX_TOKENS: u32 = 16_000;
+
+fn build_request(cfg: &Config, system_text: String, user_text: String) -> MessagesRequest {
+    let mut request = MessagesRequest {
+        model: cfg.model.clone(),
+        max_tokens: cfg.max_tokens,
+        // No cache_control: the analyst makes one call a day, so a cached
+        // system prompt is never read back before it expires, and each
+        // write costs 25% more than plain input (ADR-027).
+        system: vec![SystemBlock { block_type: "text", text: system_text }],
+        messages: vec![MessageParam { role: "user", content: user_text }],
+        tools: vec![schema::triage_report_tool()],
+        tool_choice: ToolChoice::Tool { name: schema::TRIAGE_REPORT_TOOL_NAME.to_string() },
+        output_config: None,
+    };
+    if needs_thinking(&cfg.model) {
+        request.tool_choice = ToolChoice::Auto {};
+        request.output_config = Some(serde_json::json!({"effort": "medium"}));
+        request.max_tokens = cfg.max_tokens.max(THINKING_MAX_TOKENS);
+        if let Some(tool) = request.tools[0].as_object_mut() {
+            tool.remove("strict");
+        }
+        request.system[0].text.push_str(&format!(
+            "\n\nReport your analysis by calling the {} tool exactly once. Do not answer in plain text.",
+            schema::TRIAGE_REPORT_TOOL_NAME
+        ));
+    }
+    request
+}
+
+fn read_analysis(response: &anthropic::MessagesResponse) -> Analysis {
+    let no_report = |reason: String| Analysis::NoReport { reason };
+    if response.stop_reason.as_deref() == Some("refusal") {
+        let category = response.stop_details.as_ref().and_then(|d| d.category.as_deref()).unwrap_or("unspecified");
+        return no_report(format!("the model declined the request (category: {category})"));
+    }
+    let report = match report::parse_report(response) {
+        Ok(report) => report,
+        Err(err) => {
+            let stop = response.stop_reason.as_deref().unwrap_or("unknown");
+            return no_report(format!("the reply did not match the report schema (stop_reason: {stop}): {err}"));
+        }
+    };
+    if report.summary.trim().eq_ignore_ascii_case("placeholder") {
+        return no_report("the model returned a placeholder instead of a report".to_string());
+    }
+    if let Some(f) = report.findings.iter().find(|f| !schema::SEVERITIES.contains(&f.severity.as_str())) {
+        return no_report(format!("the model used an unknown severity {:?}", f.severity));
+    }
+    Analysis::Report(report)
+}
+
 /// Events in this window across the templates sent to the model.
 fn window_total(templates: &[db::PendingTemplate]) -> i64 {
     templates.iter().map(|t| t.window_count).sum()
@@ -233,28 +336,18 @@ async fn run_analysis(
     templates: &[db::PendingTemplate],
     window_start: chrono::DateTime<chrono::Utc>,
     window_end: chrono::DateTime<chrono::Utc>,
-) -> anyhow::Result<(report::Report, anthropic::Usage, i32)> {
+) -> anyhow::Result<(Analysis, anthropic::Usage, i32)> {
     let system_text = prompt::build_system_prompt(known_patterns_ref(cfg).as_deref());
     let user_text = prompt::build_user_message(templates, window_start, window_end);
 
-    let request = MessagesRequest {
-        model: cfg.model.clone(),
-        max_tokens: cfg.max_tokens,
-        // No cache_control: the analyst makes one call a day, so a cached
-        // system prompt is never read back before it expires, and each
-        // write costs 25% more than plain input (ADR-027).
-        system: vec![SystemBlock { block_type: "text", text: system_text }],
-        messages: vec![MessageParam { role: "user", content: user_text }],
-        tools: vec![schema::triage_report_tool()],
-        tool_choice: ToolChoice::Tool { name: schema::TRIAGE_REPORT_TOOL_NAME.to_string() },
-    };
+    let request = build_request(cfg, system_text, user_text);
 
     let started = Instant::now();
     let response = transport.create_message(&request).await?;
     let latency_ms = started.elapsed().as_millis() as i32;
 
-    let report = report::parse_report(&response)?;
-    Ok((report, response.usage, latency_ms))
+    let analysis = read_analysis(&response);
+    Ok((analysis, response.usage, latency_ms))
 }
 
 /// Best-effort: a mail relay outage shouldn't mark an otherwise-successful
@@ -353,12 +446,17 @@ mod tests {
                 cache_creation_input_tokens: 4200,
                 cache_read_input_tokens: 0,
             },
+            stop_reason: Some("tool_use".to_string()),
+            stop_details: None,
         });
 
         let cfg = test_config();
         let templates = vec![test_template(&"a".repeat(64))];
 
-        let (report, usage, _latency_ms) = run_analysis(&mock, &cfg, &templates, Utc::now(), Utc::now()).await.unwrap();
+        let (analysis, usage, _latency_ms) = run_analysis(&mock, &cfg, &templates, Utc::now(), Utc::now()).await.unwrap();
+        let Analysis::Report(report) = analysis else {
+            panic!("expected a report");
+        };
 
         assert_eq!(report.summary, "one recurring worker exit");
         assert_eq!(report.findings.len(), 1);
@@ -366,10 +464,11 @@ mod tests {
 
         let sent = mock.requests.lock().unwrap();
         assert_eq!(sent.len(), 1);
-        match &sent[0].tool_choice {
-            ToolChoice::Tool { name } => assert_eq!(name, schema::TRIAGE_REPORT_TOOL_NAME),
-        }
+        assert!(matches!(&sent[0].tool_choice, ToolChoice::Tool { name } if name == schema::TRIAGE_REPORT_TOOL_NAME));
         assert_eq!(sent[0].tools.len(), 1);
+        assert_eq!(sent[0].tools[0]["strict"], json!(true));
+        assert!(sent[0].output_config.is_none());
+        assert_eq!(sent[0].max_tokens, 4096);
         let body = serde_json::to_string(&sent[0]).unwrap();
         assert!(!body.contains("cache_control"), "request must not ask for prompt caching (ADR-027)");
         assert!(sent[0].messages[0].content.contains("\"template_ref\": \"t1\""));
@@ -383,17 +482,103 @@ mod tests {
         assert_eq!(window_total(&[]), 0);
     }
 
-    #[tokio::test]
-    async fn run_analysis_errors_when_model_returns_no_tool_use() {
-        let mock = MockTransport::new(MessagesResponse {
-            content: vec![ContentBlock::Text { text: "I refuse to call the tool.".to_string() }],
-            usage: Usage::default(),
-        });
-
-        let cfg = test_config();
+    async fn analyse(model: &str, response: serde_json::Value) -> (Analysis, Usage, MockTransport) {
+        let response: MessagesResponse = serde_json::from_value(response).unwrap();
+        let mock = MockTransport::new(response);
+        let cfg = Config { model: model.to_string(), ..test_config() };
         let templates = vec![test_template(&"b".repeat(64))];
+        let (analysis, usage, _) = run_analysis(&mock, &cfg, &templates, Utc::now(), Utc::now()).await.unwrap();
+        (analysis, usage, mock)
+    }
 
-        assert!(run_analysis(&mock, &cfg, &templates, Utc::now(), Utc::now()).await.is_err());
+    fn reason_of(analysis: Analysis) -> String {
+        match analysis {
+            Analysis::NoReport { reason } => reason,
+            Analysis::Report(_) => panic!("expected no usable report"),
+        }
+    }
+
+    fn reply(stop_reason: &str, content: serde_json::Value) -> serde_json::Value {
+        json!({"content": content, "stop_reason": stop_reason, "usage": {"input_tokens": 900, "output_tokens": 3}})
+    }
+
+    /// Haiku 5.5 skips thinking on a forced tool call, and with a strict
+    /// schema often returns an empty skeleton. It gets neither.
+    #[tokio::test]
+    async fn haiku_5_5_is_asked_without_forcing_or_strict_so_it_can_think() {
+        let (_, _, mock) = analyse("claude-haiku-5-5", reply("end_turn", json!([]))).await;
+
+        let sent = mock.requests.lock().unwrap();
+        assert!(matches!(sent[0].tool_choice, ToolChoice::Auto {}));
+        assert!(sent[0].tools[0].get("strict").is_none());
+        assert_eq!(sent[0].output_config, Some(json!({"effort": "medium"})));
+        assert_eq!(sent[0].max_tokens, 16_000, "thinking counts toward max_tokens");
+        assert!(sent[0].system[0].text.contains("calling the triage_report tool"));
+        assert_eq!(serde_json::to_value(&sent[0]).unwrap()["tool_choice"], json!({"type": "auto"}));
+    }
+
+    /// Every case below is a billed HTTP 200. None may surface as an error:
+    /// the run has to record the spend and say why there is no triage.
+    #[tokio::test]
+    async fn a_reply_without_the_tool_call_is_no_report_but_keeps_its_usage() {
+        let text = json!([{"type": "text", "text": "Here is what I found."}]);
+        let (analysis, usage, _) = analyse("claude-haiku-5-5", reply("end_turn", text)).await;
+
+        assert!(reason_of(analysis).contains("end_turn"));
+        assert_eq!(usage.input_tokens, 900);
+    }
+
+    #[tokio::test]
+    async fn a_placeholder_skeleton_is_no_report() {
+        let skeleton = json!([{"type": "tool_use", "name": schema::TRIAGE_REPORT_TOOL_NAME, "input": {
+            "summary": "placeholder",
+            "findings": [{"template_ref": "", "severity": "INFO", "service": "", "issue": "", "count": 0,
+                          "first_seen": "", "last_seen": "", "recommendation": ""}]
+        }}]);
+        let (analysis, _, _) = analyse("claude-haiku-5-5", reply("tool_use", skeleton)).await;
+
+        assert!(reason_of(analysis).contains("placeholder"));
+    }
+
+    /// Without a strict schema the input is only usually right. A bad shape or
+    /// a severity the `finding` table rejects must not lose the usage record.
+    #[tokio::test]
+    async fn a_malformed_report_is_no_report() {
+        let bad = json!([{"type": "tool_use", "name": schema::TRIAGE_REPORT_TOOL_NAME, "input": {"summary": "x"}}]);
+        let (analysis, _, _) = analyse("claude-haiku-5-5", reply("tool_use", bad)).await;
+
+        assert!(reason_of(analysis).contains("schema"));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_severity_is_no_report() {
+        let bad = json!([{"type": "tool_use", "name": schema::TRIAGE_REPORT_TOOL_NAME, "input": {
+            "summary": "one worker exit",
+            "findings": [{"template_ref": "t1", "severity": "WARNING", "service": "plex", "issue": "worker exited",
+                          "count": 1, "first_seen": "", "last_seen": "", "recommendation": ""}]
+        }}]);
+        let (analysis, _, _) = analyse("claude-haiku-5-5", reply("tool_use", bad)).await;
+
+        assert!(reason_of(analysis).contains("severity"));
+    }
+
+    #[tokio::test]
+    async fn a_refusal_names_its_category() {
+        let mut response = reply("refusal", json!([]));
+        response["stop_details"] = json!({"type": "refusal", "category": "cyber"});
+        let (analysis, usage, _) = analyse("claude-haiku-5-5", response).await;
+
+        assert!(reason_of(analysis).contains("category: cyber"));
+        assert_eq!(usage.input_tokens, 900);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_that_names_no_category_says_so() {
+        let mut response = reply("refusal", json!([]));
+        response["stop_details"] = json!({"type": "refusal", "category": null});
+        let (analysis, _, _) = analyse("claude-haiku-5-5", response).await;
+
+        assert!(reason_of(analysis).contains("category: unspecified"));
     }
 
     #[tokio::test]
