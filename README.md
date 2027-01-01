@@ -9,7 +9,7 @@ Description: AI-triaged Loki log analysis — aggregate, normalize/redact,
 Author: Matt Barham
 Created: 2026-09-09
 Modified: 2027-01-01
-Version: 0.5.2
+Version: 0.5.3
 ==============================================================================
 Document Type: Reference
 Audience: Developer
@@ -117,7 +117,8 @@ elsewhere. Details:
 Claude's response shape is forced via Messages API tool-use
 (`tool_choice: {"type": "tool", ...}`, `strict: true`) rather than
 prompt-instructed JSON — no fence-stripping, no empty-output handling, no
-schema drift.
+schema drift. `claude-haiku-5-5` is the exception: it is asked, not forced,
+and the analyst checks the reply itself (ADR-033).
 [ADR-017](docs/architecture_decisions.md#adr-017-structured-output-via-forced-tool-use-not-prompt-instructed-json).
 
 ### Suppression loop

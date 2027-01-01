@@ -9,7 +9,7 @@
 # Author: Matt Barham
 # Created: 2026-09-08
 # Modified: 2027-01-01
-# Version: 0.11.0
+# Version: 0.11.1
 # ==============================================================================
 # Document Type: ADR log
 # Audience: Implementers and reviewers of spoke-triage
@@ -914,11 +914,12 @@ reached the emailed report.
 
 **Decision**: For `claude-haiku-5-5` the analyst sends `tool_choice: auto`
 with an instruction to call `triage_report` once, drops `strict` from the
-tool, and sets `medium` effort with at least 16,000 max tokens. Claude Haiku
-4.5 keeps the forced, strict call. Any reply with nothing usable in it (a
-refusal, no tool call, a shape or severity that does not fit, a placeholder
-summary) is recorded with its cost, fails the run and is mailed with the
-reason. `claude-haiku-4-5` stays the default.
+tool, and sets `medium` effort with at least 16,000 max tokens and a 600 s
+request timeout (120 s otherwise). Claude Haiku 4.5 keeps the forced, strict
+call. Any reply that cannot be trusted (a refusal, a cut-off reply, no tool
+call, a shape or severity that does not fit, an empty or placeholder report)
+is recorded with its cost, fails the run and is mailed with the reason.
+`claude-haiku-4-5` stays the default.
 
 **Context**: Past runs were replayed on both models. With the request used
 for 4.5, Haiku 5.5 returned `placeholder` text in four of five runs. A forced

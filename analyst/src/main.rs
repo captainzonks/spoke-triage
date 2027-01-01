@@ -3,12 +3,13 @@
 // ==============================================================================
 // Description: The only-egress side of spoke-triage (docs/spec.md §3.2).
 //              Reads aggregated templates from Postgres, calls the Anthropic
-//              Messages API with forced structured output, records cost, and
+//              Messages API for a structured report (a forced tool call, except
+//              on models that must think first, ADR-033), records cost, and
 //              writes findings. Never receives raw log lines.
 // Author: Matt Barham
 // Created: 2026-09-09
 // Modified: 2027-01-01
-// Version: 0.4.0
+// Version: 0.4.1
 // ==============================================================================
 
 mod anthropic;
@@ -122,9 +123,10 @@ async fn main() -> anyhow::Result<()> {
         let system_text = prompt::build_system_prompt(known_patterns_ref(&cfg).as_deref());
         let user_text = prompt::build_user_message(&templates, pending.window_start, pending.window_end);
         println!("=== DRY RUN — run {run_id} — {} templates — no Anthropic call, no mail sent ===", templates.len());
-        println!("model: {}  max_tokens: {}  system_prompt: {} chars  user_message: {} chars", cfg.model, cfg.max_tokens, system_text.len(), user_text.len());
+        let request = build_request(&cfg, system_text, user_text);
+        println!("{}", describe_request(&request));
         println!("--- user message that would be sent ---");
-        println!("{user_text}");
+        println!("{}", request.messages[0].content);
         let ctx = ReportContext {
             instance_name: &cfg.instance_name,
             window_start: pending.window_start,
@@ -303,11 +305,35 @@ fn build_request(cfg: &Config, system_text: String, user_text: String) -> Messag
     request
 }
 
+/// A report with the right shape and nothing in it: no summary, the word
+/// `placeholder`, or findings of which none cites a template. No findings at
+/// all is a normal quiet window.
+fn is_skeleton(report: &report::Report) -> bool {
+    let summary = report.summary.trim();
+    let cites_nothing = !report.findings.is_empty() && report.findings.iter().all(|f| f.template_ref.trim().is_empty());
+    summary.is_empty() || summary.eq_ignore_ascii_case("placeholder") || cites_nothing
+}
+
+/// One line about a request, for --dry-run.
+fn describe_request(request: &MessagesRequest) -> String {
+    format!(
+        "model: {}  max_tokens: {}  system_prompt: {} chars  user_message: {} chars",
+        request.model,
+        request.max_tokens,
+        request.system[0].text.len(),
+        request.messages[0].content.len()
+    )
+}
+
 fn read_analysis(response: &anthropic::MessagesResponse) -> Analysis {
     let no_report = |reason: String| Analysis::NoReport { reason };
     if response.stop_reason.as_deref() == Some("refusal") {
         let category = response.stop_details.as_ref().and_then(|d| d.category.as_deref()).unwrap_or("unspecified");
         return no_report(format!("the model declined the request (category: {category})"));
+    }
+    // A cut-off tool call can still parse, with findings missing.
+    if let Some(stop @ ("max_tokens" | "model_context_window_exceeded")) = response.stop_reason.as_deref() {
+        return no_report(format!("the reply was cut off (stop_reason: {stop})"));
     }
     let report = match report::parse_report(response) {
         Ok(report) => report,
@@ -316,8 +342,8 @@ fn read_analysis(response: &anthropic::MessagesResponse) -> Analysis {
             return no_report(format!("the reply did not match the report schema (stop_reason: {stop}): {err}"));
         }
     };
-    if report.summary.trim().eq_ignore_ascii_case("placeholder") {
-        return no_report("the model returned a placeholder instead of a report".to_string());
+    if is_skeleton(&report) {
+        return no_report("the model returned an empty or placeholder report".to_string());
     }
     if let Some(f) = report.findings.iter().find(|f| !schema::SEVERITIES.contains(&f.severity.as_str())) {
         return no_report(format!("the model used an unknown severity {:?}", f.severity));
@@ -560,6 +586,58 @@ mod tests {
         let (analysis, _, _) = analyse("claude-haiku-5-5", reply("tool_use", bad)).await;
 
         assert!(reason_of(analysis).contains("severity"));
+    }
+
+    fn tool_call(input: serde_json::Value) -> serde_json::Value {
+        json!([{"type": "tool_use", "name": schema::TRIAGE_REPORT_TOOL_NAME, "input": input}])
+    }
+
+    /// A truncated tool call can still parse, so the stop reason has to be
+    /// read before the content is trusted.
+    #[tokio::test]
+    async fn a_cut_off_reply_is_no_report_even_if_it_parses() {
+        for stop in ["max_tokens", "model_context_window_exceeded"] {
+            let quiet = tool_call(json!({"summary": "all quiet", "findings": []}));
+            let (analysis, _, _) = analyse("claude-haiku-5-5", reply(stop, quiet)).await;
+
+            assert!(reason_of(analysis).contains(stop));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_empty_summary_is_no_report() {
+        let empty = tool_call(json!({"summary": "  ", "findings": []}));
+        let (analysis, _, _) = analyse("claude-haiku-5-5", reply("tool_use", empty)).await;
+
+        assert!(reason_of(analysis).contains("empty"));
+    }
+
+    #[tokio::test]
+    async fn findings_that_all_cite_nothing_are_no_report() {
+        let skeleton = tool_call(json!({"summary": "TODO", "findings": [{"template_ref": "", "severity": "INFO",
+            "service": "", "issue": "", "count": 0, "first_seen": "", "last_seen": "", "recommendation": ""}]}));
+        let (analysis, _, _) = analyse("claude-haiku-5-5", reply("tool_use", skeleton)).await;
+
+        assert!(reason_of(analysis).contains("empty"));
+    }
+
+    #[tokio::test]
+    async fn a_quiet_window_with_a_summary_and_no_findings_is_a_report() {
+        let quiet = tool_call(json!({"summary": "nothing needs attention", "findings": []}));
+        let (analysis, _, _) = analyse("claude-haiku-5-5", reply("tool_use", quiet)).await;
+
+        assert!(matches!(analysis, Analysis::Report(_)));
+    }
+
+    /// --dry-run must describe the request a real run would send.
+    #[test]
+    fn dry_run_describes_the_request_that_would_be_sent() {
+        let cfg = Config { model: "claude-haiku-5-5".to_string(), ..test_config() };
+        let request = build_request(&cfg, "system".to_string(), "user".to_string());
+        let line = describe_request(&request);
+
+        assert!(line.contains("max_tokens: 16000"), "{line}");
+        assert!(line.contains(&format!("system_prompt: {} chars", request.system[0].text.len())), "{line}");
     }
 
     #[tokio::test]

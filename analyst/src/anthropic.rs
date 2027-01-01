@@ -1,7 +1,7 @@
 // ==============================================================================
 // anthropic.rs - Anthropic Messages API client
 // ==============================================================================
-// Description: Forced tool-use + strict schema (spec §5), exponential
+// Description: Tool-use requests (spec §5, ADR-033), exponential
 //              backoff with jitter honoring retry-after on 429/5xx (spec
 //              §9). No prompt caching: one call a day never reads a cache
 //              back (ADR-027). Wire shapes verified live against
@@ -11,7 +11,7 @@
 // Author: Matt Barham
 // Created: 2026-09-09
 // Modified: 2027-01-01
-// Version: 0.2.0
+// Version: 0.2.1
 // ==============================================================================
 
 use async_trait::async_trait;
@@ -116,6 +116,13 @@ impl AnthropicTransport {
     }
 }
 
+/// The reply is not streamed, so the timeout covers the whole answer. A
+/// request that thinks (it sets `output_config`) can write far more of it.
+fn request_timeout(request: &MessagesRequest) -> Duration {
+    let secs = if request.output_config.is_some() { 600 } else { 120 };
+    Duration::from_secs(secs)
+}
+
 #[async_trait]
 impl Transport for AnthropicTransport {
     async fn create_message(&self, request: &MessagesRequest) -> anyhow::Result<MessagesResponse> {
@@ -128,7 +135,7 @@ impl Transport for AnthropicTransport {
                 .header("anthropic-version", ANTHROPIC_VERSION)
                 .header("content-type", "application/json")
                 .json(request)
-                .timeout(Duration::from_secs(120))
+                .timeout(request_timeout(request))
                 .send()
                 .await?;
 
@@ -236,8 +243,7 @@ pub mod mock {
 
 #[cfg(test)]
 mod tests {
-    use super::backoff_with_jitter;
-    use std::time::Duration;
+    use super::*;
 
     #[test]
     fn backoff_jitter_stays_under_one_second() {
@@ -251,5 +257,26 @@ mod tests {
     fn backoff_base_is_capped_at_sixty_seconds() {
         let d = backoff_with_jitter(20);
         assert!(d >= Duration::from_secs(60) && d < Duration::from_secs(61), "{d:?}");
+    }
+
+    fn request(output_config: Option<Value>) -> MessagesRequest {
+        MessagesRequest {
+            model: "m".to_string(),
+            max_tokens: 1,
+            system: vec![],
+            messages: vec![],
+            tools: vec![],
+            tool_choice: ToolChoice::Auto {},
+            output_config,
+        }
+    }
+
+    /// The reply is not streamed, so the timeout has to cover the whole of a
+    /// 16,000-token answer from a model that thinks first.
+    #[test]
+    fn a_thinking_request_gets_a_longer_timeout() {
+        assert_eq!(request_timeout(&request(None)), Duration::from_secs(120));
+        let thinking = request(Some(serde_json::json!({"effort": "medium"})));
+        assert_eq!(request_timeout(&thinking), Duration::from_secs(600));
     }
 }

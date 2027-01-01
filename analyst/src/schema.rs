@@ -1,7 +1,7 @@
 // ==============================================================================
 // schema.rs - triage_report tool schema
 // ==============================================================================
-// Description: The forced-tool-use input_schema from docs/spec.md §5. Note
+// Description: The tool-use input_schema from docs/spec.md §5. Note
 //              `status` (new/recurring/escalating/resolved) is deliberately
 //              absent — it's computed by triage-collector's history, never
 //              asked of the model (spec §5). The run's event total and health
@@ -9,7 +9,7 @@
 // Author: Matt Barham
 // Created: 2026-09-09
 // Modified: 2027-01-01
-// Version: 0.3.0
+// Version: 0.3.1
 // ==============================================================================
 
 use serde_json::{json, Value};

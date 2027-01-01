@@ -8,7 +8,7 @@ Description: Notable changes in each release, newest first
 Author: Matt Barham
 Created: 2026-09-27
 Modified: 2027-01-01
-Version: 0.5.2
+Version: 0.5.3
 ==============================================================================
 Document Type: Changelog
 Audience: Operator, Module Developer
@@ -32,9 +32,12 @@ ADR-029.
 
 ### Fixed
 
-- A refusal, a reply without the report, or a malformed or placeholder report
-  now records the call's cost, fails the run and mails the reason. Before, the
-  cost of such a call was never recorded.
+- A refusal, a cut-off reply, a reply without the report, or a malformed,
+  empty or placeholder report now records the call's cost, fails the run and
+  mails the reason. Before, the cost of such a call was never recorded.
+- A mail for a run that was not classified no longer lists each severity as
+  `None`.
+- `--dry-run` prints the request a real run would send.
 
 ## [0.5.1] - 2026-12-08
 

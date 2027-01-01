@@ -10,8 +10,8 @@
 //              is unit-testable without a live mail relay.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-09-10
-// Version: 0.1.1
+// Modified: 2027-01-01
+// Version: 0.1.2
 // ==============================================================================
 
 use crate::db::WrittenFinding;
@@ -65,6 +65,15 @@ fn group_by_severity(findings: &[WrittenFinding]) -> Vec<(&'static str, Vec<&Wri
         .collect()
 }
 
+/// The severity sections to print. An "unknown" run was never classified, so
+/// it gets none: "CRITICAL (0) None" would read as a clean result.
+fn sections<'a>(ctx: &ReportContext<'a>) -> Vec<(&'static str, Vec<&'a WrittenFinding>)> {
+    if ctx.health == "unknown" {
+        return Vec::new();
+    }
+    group_by_severity(ctx.findings)
+}
+
 fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
@@ -90,7 +99,7 @@ pub fn build_html(ctx: &ReportContext) -> String {
         summary = escape_html(ctx.summary),
     );
 
-    for (severity, items) in group_by_severity(ctx.findings) {
+    for (severity, items) in sections(ctx) {
         let color = severity_color(severity);
         let _ = write!(out, r#"<h2 style="color: {color};">{severity} ({count})</h2>"#, count = items.len());
 
@@ -166,7 +175,7 @@ pub fn build_text(ctx: &ReportContext) -> String {
     let _ = writeln!(out, "{}", ctx.summary);
     out.push('\n');
 
-    for (severity, items) in group_by_severity(ctx.findings) {
+    for (severity, items) in sections(ctx) {
         let _ = writeln!(out, "{} ({})", severity, items.len());
         let _ = writeln!(out, "{}", "-".repeat(40));
         if items.is_empty() {
@@ -243,6 +252,20 @@ mod tests {
         let html = build_html(&ctx(&findings));
         assert!(!html.contains("<script>alert"));
         assert!(html.contains("&lt;script&gt;"));
+    }
+
+    /// "unknown" means nothing was classified, so "CRITICAL (0) None" would
+    /// read as a clean result.
+    #[test]
+    fn unclassified_run_lists_no_severities() {
+        let unknown = ReportContext { health: "unknown", ..ctx(&[]) };
+
+        for body in [build_html(&unknown), build_text(&unknown)] {
+            assert!(!body.contains("CRITICAL (0)"), "{body}");
+            assert!(!body.contains("None"), "{body}");
+            assert!(body.contains("one recurring worker exit"));
+            assert!(body.contains("this run $0.0123"));
+        }
     }
 
     #[test]
