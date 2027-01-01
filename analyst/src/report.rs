@@ -1,14 +1,14 @@
 // ==============================================================================
 // report.rs - parse the model's triage_report tool call
 // ==============================================================================
-// Description: Extracts and validates the forced tool_use block. strict:true
-//              (spec §5) means the API validates input server-side, but this
-//              still checks for the block's presence and required fields
-//              defensively rather than assuming the wire never misbehaves.
+// Description: Extracts and validates the triage_report tool_use block. With
+//              strict:true (spec §5) the API validates input server-side; a
+//              model that must think first has no strict flag (ADR-033), so
+//              the block's presence and required fields are checked here.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-12-03
-// Version: 0.4.0
+// Modified: 2027-01-01
+// Version: 0.4.2
 // ==============================================================================
 
 use crate::anthropic::{ContentBlock, MessagesResponse};
@@ -214,6 +214,8 @@ mod tests {
                 }),
             }],
             usage: Usage::default(),
+            stop_reason: None,
+            stop_details: None,
         };
 
         let report = parse_report(&response).unwrap();
@@ -421,6 +423,8 @@ mod tests {
         let response = MessagesResponse {
             content: vec![ContentBlock::Text { text: "hello".to_string() }],
             usage: Usage::default(),
+            stop_reason: None,
+            stop_details: None,
         };
         assert!(parse_report(&response).is_err());
     }

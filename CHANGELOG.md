@@ -7,8 +7,8 @@ CHANGELOG.md - Release history
 Description: Notable changes in each release, newest first
 Author: Matt Barham
 Created: 2026-09-27
-Modified: 2026-12-08
-Version: 0.5.1
+Modified: 2027-01-01
+Version: 0.5.3
 ==============================================================================
 Document Type: Changelog
 Audience: Operator, Module Developer
@@ -23,6 +23,21 @@ counts as a breaking change for a Spoke module is defined in the Spoke hub's
 ADR-029.
 
 ## [Unreleased]
+
+### Added
+
+- `TRIAGE_MODEL=claude-haiku-5-5` is supported, with both of its price tiers
+  (over 100,000 prompt tokens costs more) so the monthly budget still counts
+  it. The default stays `claude-haiku-4-5` (ADR-033).
+
+### Fixed
+
+- A refusal, a cut-off reply, a reply without the report, or a malformed,
+  empty or placeholder report now records the call's cost, fails the run and
+  mails the reason. Before, the cost of such a call was never recorded.
+- A mail for a run that was not classified no longer lists each severity as
+  `None`.
+- `--dry-run` prints the request a real run would send.
 
 ## [0.5.1] - 2026-12-08
 

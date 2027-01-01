@@ -1,20 +1,23 @@
 // ==============================================================================
 // schema.rs - triage_report tool schema
 // ==============================================================================
-// Description: The forced-tool-use input_schema from docs/spec.md §5. Note
+// Description: The tool-use input_schema from docs/spec.md §5. Note
 //              `status` (new/recurring/escalating/resolved) is deliberately
 //              absent — it's computed by triage-collector's history, never
 //              asked of the model (spec §5). The run's event total and health
 //              verdict are absent too: the analyst computes them (ADR-032).
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-12-03
-// Version: 0.2.0
+// Modified: 2027-01-01
+// Version: 0.3.1
 // ==============================================================================
 
 use serde_json::{json, Value};
 
 pub const TRIAGE_REPORT_TOOL_NAME: &str = "triage_report";
+
+/// The severities `finding.severity` accepts.
+pub const SEVERITIES: [&str; 5] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 
 pub fn triage_report_tool() -> Value {
     json!({
@@ -52,7 +55,7 @@ pub fn triage_report_tool() -> Value {
                             },
                             "severity": {
                                 "type": "string",
-                                "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+                                "enum": SEVERITIES
                             },
                             "service": {
                                 "type": "string",
