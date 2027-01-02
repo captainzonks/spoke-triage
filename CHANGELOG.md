@@ -22,13 +22,9 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). What
 counts as a breaking change for a Spoke module is defined in the Spoke hub's
 ADR-029.
 
-## [0.6.1] - 2027-01-02
-
-### Fixed
-
-- Make the emailed report readable (#59)
-
 ## [Unreleased]
+
+## [0.6.1] - 2027-01-02
 
 ### Fixed
 
@@ -36,7 +32,7 @@ ADR-029.
   joining them into one paragraph.
 - A grouped finding says how many log patterns it covers instead of listing
   internal template ids, and the model is told not to write those ids in
-  finding text.
+  finding text. (#59)
 
 ## [0.6.0] - 2027-01-01
 
