@@ -8,7 +8,7 @@ Description: Notable changes in each release, newest first
 Author: Matt Barham
 Created: 2026-09-27
 Modified: 2027-01-02
-Version: 0.6.0
+Version: 0.6.1
 ==============================================================================
 Document Type: Changelog
 Audience: Operator, Module Developer
@@ -24,13 +24,15 @@ ADR-029.
 
 ## [Unreleased]
 
+## [0.6.1] - 2027-01-02
+
 ### Fixed
 
 - The email lists each LOW and INFO finding as its own bullet instead of
   joining them into one paragraph.
 - A grouped finding says how many log patterns it covers instead of listing
   internal template ids, and the model is told not to write those ids in
-  finding text.
+  finding text. (#59)
 
 ## [0.6.0] - 2027-01-01
 
