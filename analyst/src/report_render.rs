@@ -3,15 +3,15 @@
 // ==============================================================================
 // Description: Preserves spoke_log_analysis.sh's HTML report structure
 //              (severity-colored sections, CRITICAL/HIGH as cards, MEDIUM as
-//              a bullet list, LOW/INFO condensed) and adds the two signals
+//              a bullet list, LOW/INFO a bullet list capped at ten) and adds the two signals
 //              spec §10 calls for beyond the original: each finding's
 //              new/recurring/escalating status (finding.status) and a cost
 //              line (from api_call). Pure functions — no I/O — so rendering
 //              is unit-testable without a live mail relay.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2027-01-01
-// Version: 0.1.2
+// Modified: 2027-01-02
+// Version: 0.1.3
 // ==============================================================================
 
 use crate::db::WrittenFinding;
@@ -126,17 +126,16 @@ pub fn build_html(ctx: &ReportContext) -> String {
                         .unwrap_or_default(),
                 );
             }
-        } else if severity == "MEDIUM" {
+        } else {
+            // MEDIUM lists everything; LOW and INFO stop at ten.
+            let cap = if severity == "MEDIUM" { items.len() } else { 10 };
             out.push_str("<ul>");
-            for f in &items {
+            for f in items.iter().take(cap) {
                 let _ = write!(out, "<li><strong>[{}]</strong> {}</li>", f.status.to_uppercase(), escape_html(&f.issue));
             }
             out.push_str("</ul>");
-        } else {
-            let shown: Vec<String> = items.iter().take(10).map(|f| escape_html(&f.issue)).collect();
-            let _ = write!(out, "<p>{}</p>", shown.join(", "));
-            if items.len() > 10 {
-                let _ = write!(out, r#"<p style="color: #999;">...and {} more</p>"#, items.len() - 10);
+            if items.len() > cap {
+                let _ = write!(out, r#"<p style="color: #999;">...and {} more</p>"#, items.len() - cap);
             }
         }
     }
@@ -273,6 +272,23 @@ mod tests {
         let html = build_html(&ctx(&[]));
         assert!(html.contains("CRITICAL (0)"));
         assert!(html.contains("None"));
+    }
+
+    /// Joined into one paragraph, long LOW findings were unreadable in mail.
+    #[test]
+    fn html_lists_each_low_finding_separately_and_caps_at_ten() {
+        let findings: Vec<WrittenFinding> = (1..=12)
+            .map(|n| WrittenFinding {
+                severity: "LOW".to_string(),
+                issue: format!("reconnect {n}."),
+                recommendation: None,
+                status: "new",
+            })
+            .collect();
+        let html = build_html(&ctx(&findings));
+        assert!(html.contains("<li><strong>[NEW]</strong> reconnect 1.</li><li><strong>[NEW]</strong> reconnect 2.</li>"));
+        assert!(!html.contains("reconnect 11."));
+        assert!(html.contains("...and 2 more"));
     }
 
     #[test]

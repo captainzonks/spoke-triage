@@ -13,8 +13,8 @@
 //              longer version of that reasoning.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2026-12-03
-// Version: 0.3.1
+// Modified: 2027-01-02
+// Version: 0.3.2
 // ==============================================================================
 
 use crate::db::PendingTemplate;
@@ -88,7 +88,8 @@ Describe the window as the period covered; never describe the lifetime span as t
 4. Ignore noise: health check failures for stopped containers are expected (mention briefly, don't over-report).
 5. Context matters: errors from critical infrastructure (traefik, authentik, postgres, crowdsec) rank higher.
 6. For CRITICAL/HIGH items, suggest a specific remediation step.
-7. Not every template needs a finding — templates that are routine/benign should simply be omitted from findings."#;
+7. Not every template needs a finding — templates that are routine/benign should simply be omitted from findings.
+8. `template_ref` values belong in that field only: never mention a template_ref in `issue` or `recommendation`, because the reader of the report cannot look one up."#;
 
 pub fn build_system_prompt(known_patterns: Option<&str>) -> String {
     let mut prompt = format!("{TASK_INSTRUCTIONS}\n\n{EVIDENCE_RULES}");
@@ -166,6 +167,12 @@ mod tests {
         assert_eq!(payload[0]["new_this_window"], true);
         assert_eq!(payload[0]["template_ref"], "t1");
         assert!(payload[0].get("template_hash").is_none(), "full hashes must not be sent to the model");
+    }
+
+    /// The refs are per-run ids that a reader of the report cannot look up.
+    #[test]
+    fn system_prompt_keeps_template_refs_out_of_finding_text() {
+        assert!(build_system_prompt(None).contains("never mention a template_ref in `issue` or `recommendation`"));
     }
 
     #[test]

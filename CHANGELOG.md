@@ -7,7 +7,7 @@ CHANGELOG.md - Release history
 Description: Notable changes in each release, newest first
 Author: Matt Barham
 Created: 2026-09-27
-Modified: 2027-01-01
+Modified: 2027-01-02
 Version: 0.6.0
 ==============================================================================
 Document Type: Changelog
@@ -22,13 +22,17 @@ follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). What
 counts as a breaking change for a Spoke module is defined in the Spoke hub's
 ADR-029.
 
-## [0.6.0] - 2027-01-01
-
-### Added
-
-- Support Claude Haiku 5.5 in the analyst (#56)
-
 ## [Unreleased]
+
+### Fixed
+
+- The email lists each LOW and INFO finding as its own bullet instead of
+  joining them into one paragraph.
+- A grouped finding says how many log patterns it covers instead of listing
+  internal template ids, and the model is told not to write those ids in
+  finding text.
+
+## [0.6.0] - 2027-01-01
 
 ### Added
 

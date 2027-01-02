@@ -7,8 +7,8 @@
 //              the block's presence and required fields are checked here.
 // Author: Matt Barham
 // Created: 2026-09-09
-// Modified: 2027-01-01
-// Version: 0.4.2
+// Modified: 2027-01-02
+// Version: 0.4.3
 // ==============================================================================
 
 use crate::anthropic::{ContentBlock, MessagesResponse};
@@ -106,8 +106,8 @@ impl Report {
     ///
     /// The model may group one root cause across several templates by citing a
     /// list or range ("t1-t3, t5"). A finding stores a single template_hash, so
-    /// it is attached to the first cited ref that was sent, and the other sent
-    /// refs are named in the issue text. Cited refs that were not sent are
+    /// it is attached to the first cited ref that was sent, and the issue text
+    /// says how many were grouped (refs mean nothing outside the run). Cited refs that were not sent are
     /// ignored; a finding with no sent ref at all is rejected.
     pub fn into_scored_findings(self, refs: &HashMap<String, String>) -> ScoredFindings {
         let mut kept = Vec::new();
@@ -119,11 +119,11 @@ impl Report {
                 rejected.push(RejectedFinding { template_ref: f.template_ref, issue: f.issue });
                 continue;
             };
-            let others: Vec<&str> = sent.map(String::as_str).collect();
+            let others: Vec<&String> = sent.collect();
             let issue = if others.is_empty() {
                 f.issue
             } else {
-                format!("{} (Grouped finding: also covers {}.)", f.issue, others.join(", "))
+                format!("{} (Grouped from {} log patterns.)", f.issue, others.len() + 1)
             };
             kept.push(ScoredFinding {
                 template_hash: refs[primary].clone(),
@@ -343,12 +343,14 @@ mod tests {
     }
 
     #[test]
-    fn expands_ranges_and_lists_the_other_refs_in_the_issue_text() {
+    fn expands_ranges_and_notes_the_group_size_without_ref_ids() {
+        assert_eq!(expand_refs("t1-t3, t5"), ["t1", "t2", "t3", "t5"]);
+
         let split = report_with(vec![raw("t1-t3, t5", "api timeouts")]).into_scored_findings(&refs_t1_to_t6());
 
         assert!(split.rejected.is_empty());
         assert_eq!(split.kept[0].template_hash, "1".repeat(64));
-        assert_eq!(split.kept[0].issue, "api timeouts (Grouped finding: also covers t2, t3, t5.)");
+        assert_eq!(split.kept[0].issue, "api timeouts (Grouped from 4 log patterns.)");
     }
 
     #[test]
@@ -363,21 +365,21 @@ mod tests {
             .into_scored_findings(&refs_t1_to_t6());
 
         assert!(split.rejected.is_empty());
-        assert_eq!(split.kept[0].issue, "reversed (Grouped finding: also covers t2, t3.)");
-        assert_eq!(split.kept[1].issue, "mixed (Grouped finding: also covers t4, t5.)");
-        assert_eq!(split.kept[2].issue, "en dash (Grouped finding: also covers t2.)");
+        assert_eq!(split.kept[0].issue, "reversed (Grouped from 3 log patterns.)");
+        assert_eq!(split.kept[1].issue, "mixed (Grouped from 3 log patterns.)");
+        assert_eq!(split.kept[2].issue, "en dash (Grouped from 2 log patterns.)");
     }
 
     #[test]
     fn spaces_around_a_range_dash_do_not_split_the_range() {
         let split = report_with(vec![raw("t1 - t3", "spaced")]).into_scored_findings(&refs_t1_to_t6());
-        assert_eq!(split.kept[0].issue, "spaced (Grouped finding: also covers t2, t3.)");
+        assert_eq!(split.kept[0].issue, "spaced (Grouped from 3 log patterns.)");
     }
 
     #[test]
     fn repeated_refs_are_listed_once() {
         let split = report_with(vec![raw("t1, t2, t2, t1-t2", "dupes")]).into_scored_findings(&refs_t1_to_t6());
-        assert_eq!(split.kept[0].issue, "dupes (Grouped finding: also covers t2.)");
+        assert_eq!(split.kept[0].issue, "dupes (Grouped from 2 log patterns.)");
     }
 
     /// A list with at least one real ref is kept; refs outside the sent set are
@@ -408,7 +410,7 @@ mod tests {
         let split = report_with(vec![raw("t1-t4000000000", "runaway")]).into_scored_findings(&refs_t1_to_t6());
 
         assert_eq!(split.kept.len(), 1);
-        assert_eq!(split.kept[0].issue, "runaway (Grouped finding: also covers t2, t3, t4, t5, t6.)");
+        assert_eq!(split.kept[0].issue, "runaway (Grouped from 6 log patterns.)");
     }
 
     #[test]
